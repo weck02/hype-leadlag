@@ -1,0 +1,21 @@
+[Unit]
+Description=HYPE lead-lag collector (Rust)
+After=network-online.target time-sync.target
+Wants=network-online.target time-sync.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+User=hypelag
+ExecStart=/opt/hype-leadlag/rust/target/release/hype-collector \
+    --lighter-market 24 --outdir /var/lib/hype-leadlag
+Restart=on-failure
+RestartSec=5s
+KillSignal=SIGINT
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/hype-leadlag
+
+[Install]
+WantedBy=multi-user.target

@@ -12,8 +12,8 @@ fn now_ns() -> u128 {
 }
 
 // recv_ns,venue,kind,ex_ms,f1,f2,f3
-// book : f1=bids "px@sz|px@sz", f2=asks, f3=""
-// trade: f1=px, f2=sz, f3=side(B=buy aggressor / S=sell aggressor)
+// book/bbo: f1=bids "px@sz|px@sz", f2=asks, f3=""
+// trade   : f1=px, f2=sz, f3=side(B=buy aggressor / S=sell aggressor)
 fn row(venue: &str, kind: &str, ex_ms: i64, a: &str, b: &str, c: &str) -> String {
     format!("{},{},{},{},{},{},{}\n", now_ns(), venue, kind, ex_ms, a, b, c)
 }
@@ -27,8 +27,8 @@ fn levels_str(v: &[Value], px: &str, sz: &str) -> String {
 
 async fn hyperliquid(tx: mpsc::UnboundedSender<String>, coin: String) -> Result<()> {
     let (mut ws, _) = connect_async("wss://api.hyperliquid.xyz/ws").await?;
-    for t in ["l2Book", "trades"] {
-        ws.send(Message::Text(json!({"method":"subscribe","subscription":{"type":t,"coin":coin}}).to_string())).await?;
+    for sub in [json!({"type":"l2Book","coin":coin,"fast":true}), json!({"type":"bbo","coin":coin}), json!({"type":"trades","coin":coin})] {
+        ws.send(Message::Text(json!({"method":"subscribe","subscription":sub}).to_string())).await?;
     }
     let mut ping = tokio::time::interval(Duration::from_secs(20));
     loop {
@@ -45,6 +45,12 @@ async fn hyperliquid(tx: mpsc::UnboundedSender<String>, coin: String) -> Result<
                         let b = levels_str(lv[0].as_array().unwrap(), "px", "sz");
                         let a = levels_str(lv[1].as_array().unwrap(), "px", "sz");
                         let _ = tx.send(row("hl", "book", d["time"].as_i64().unwrap_or(0), &b, &a, ""));
+                    }
+                    Some("bbo") => {
+                        let d = &v["data"]; let bb = &d["bbo"];
+                        if bb[0].is_null() || bb[1].is_null() { continue; }
+                        let f = |x: &Value| format!("{}@{}", x["px"].as_str().unwrap_or(""), x["sz"].as_str().unwrap_or(""));
+                        let _ = tx.send(row("hl", "bbo", d["time"].as_i64().unwrap_or(0), &f(&bb[0]), &f(&bb[1]), ""));
                     }
                     Some("trades") => {
                         for x in v["data"].as_array().into_iter().flatten() {
@@ -130,6 +136,7 @@ where F: Fn() -> Fut + Send + 'static, Fut: std::future::Future<Output = Result<
 
 #[tokio::main]
 async fn main() -> Result<()> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
     let args: Vec<String> = std::env::args().collect();
     let arg = |k: &str, d: &str| args.iter().position(|a| a == k).and_then(|i| args.get(i + 1)).cloned().unwrap_or(d.to_string());
     let (coin, sym, outdir) = (arg("--hl-coin", "HYPE"), arg("--bn-symbol", "HYPEUSDT"), arg("--outdir", "data"));

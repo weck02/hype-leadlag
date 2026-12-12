@@ -10,7 +10,7 @@ def load(path, depth=5, clock="recv"):
                                 keep_default_na=False, on_bad_lines="skip") for f in files], ignore_index=True)
     ts = df.recv_ns.astype("int64") if clock == "recv" else df.ex_ms.astype("int64") * 1_000_000
     df["t"] = pd.to_datetime(ts, unit="ns")
-    bk = df[df.kind == "book"].copy()
+    bk = df[df.kind.isin(["book","bbo"])].copy()
     rows = []
     for b, a in zip(bk.f1, bk.f2):
         B, A = parse_side(b, depth), parse_side(a, depth)
