@@ -66,9 +66,10 @@ async fn hyperliquid(tx: mpsc::UnboundedSender<String>, coin: String) -> Result<
     }
 }
 
-async fn binance(tx: mpsc::UnboundedSender<String>, sym: String) -> Result<()> {
+async fn binance(tx: mpsc::UnboundedSender<String>, sym: String, route: &'static str) -> Result<()> {
     let s = sym.to_lowercase();
-    let url = format!("wss://fstream.binance.com/stream?streams={s}@depth20@100ms/{s}@aggTrade");
+    let stream = if route == "public" { format!("{s}@depth20@100ms") } else { format!("{s}@aggTrade") };
+    let url = format!("wss://fstream.binance.com/{route}/stream?streams={stream}");
     let (mut ws, _) = connect_async(url).await?;
     while let Some(msg) = ws.next().await {
         let Message::Text(t) = msg? else { continue };
@@ -145,7 +146,7 @@ async fn main() -> Result<()> {
 
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
     { let (tx, coin) = (tx.clone(), coin.clone()); spawn_forever("hl", move || hyperliquid(tx.clone(), coin.clone())); }
-    { let (tx, sym) = (tx.clone(), sym.clone()); spawn_forever("bn", move || binance(tx.clone(), sym.clone())); }
+    for route in ["public", "market"] { let (tx, sym) = (tx.clone(), sym.clone()); spawn_forever("bn", move || binance(tx.clone(), sym.clone(), route)); }
     if let Some(m) = lighter_market { let tx = tx.clone(); spawn_forever("lt", move || lighter(tx.clone(), m)); }
     drop(tx);
 
